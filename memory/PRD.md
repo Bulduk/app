@@ -34,8 +34,32 @@ User follow-ups:
 - AI analysis per market
 - Admin role with panel
 
-## What's Been Implemented (2026-02-21)
-### Backend
+## What's Been Implemented (2026-02-21, Iteration 3)
+### Phase 1 (MVP)
+- Auth (JWT httpOnly cookies + bcrypt + admin seed), brute-force lockout with X-Forwarded-For
+- LMSR pricing engine + custodial wallets (Polygon/Base EVM + Solana ed25519)
+- Markets CRUD, Trading (quote/execute/close), Positions (live PnL), Leaderboard, Recent trades
+- Claude Sonnet 4.5 AI insights (cached 10min)
+- Admin panel (config, manual market create, resolve, stats, sync)
+- The Odds API integration + demo seed (12 markets)
+- Single-page Bloomberg terminal UI with 3 panels + live ticker
+
+### Phase 2 (Iteration 3)
+- **WebSocket /api/ws/ticks** — live market_update broadcast on every trade (frontend patches price instantly via `useTickSocket`)
+- **Limit orders** — `POST /api/orders/limit` with budget escrow, auto-fire when price crosses trigger (3s worker loop), refund unused budget
+- **Stop-loss** — `POST /api/orders/stop-loss` on a position; auto-closes when price drops below trigger
+- **Orders tab** in right panel (list active, cancel, history) + Stop-Loss button on positions
+- **Live Scoreboard strip** — marquee of live sports scores via Odds API /scores (30s cache)
+- **Admin panel expansion** — 9 integration key fields (WalletConnect, Polygon/Base/Solana RPC, Stripe secret/publishable/webhook, Odds, Live-Scores) with masked display + save, Stripe toggle, AI toggle
+- **Production hardening**
+  - CORS regex (tighten-ready)
+  - Dynamic `secure=True` cookies when x-forwarded-proto=https
+  - Per-user rate limit: 30 req / 10s on /api/trade*, /api/orders/*
+  - Scroll fix: body overflow-y:auto; terminal locks to viewport only on lg+
+
+### Testing
+- 37/37 pytest backend (iteration_3.json) — 100%
+- Frontend verified: scroll, 5 right-panel tabs, Market/Limit switch, limit slider, stop-loss flow, admin keyfields all 9
 - [x] Auth: register/login/logout/me/refresh + httpOnly cookies + admin seed + brute-force lockout (X-Forwarded-For aware, email-leading)
 - [x] LMSR pricing engine (`pricing.py`) — cost, yes_price, no_price, trade_cost, shares_for_cost, market_snapshot, with overflow guards
 - [x] Wallet generation (`wallets.py`) — EVM + Solana, Fernet-encrypted private keys, public view strips secrets
