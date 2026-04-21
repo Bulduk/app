@@ -1,0 +1,55 @@
+{
+  "summary": "Comprehensive backend+frontend testing of BetYes. 20/24 pytest tests pass (83%). Frontend terminal loads cleanly, markets render, chart renders, register/signin modal has data-testids. 3 critical backend bugs found: (1) POST /api/trade returns 500 due to MongoDB ObjectId leaking into response after insert_one, breaking entire trading flow; (2) brute-force lockout NEVER triggers 429 (tested 7 wrong-password attempts via curl, all 401); (3) /api/admin/markets/{id}/resolve trade flow blocked by same ObjectId issue.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/trade", "issue": "Returns 500 Internal Server Error. Root cause: after `await db.trades.insert_one(trade_doc)` Motor mutates trade_doc by adding MongoDB `_id` (ObjectId). The endpoint then returns `{\"trade\": trade_doc, ...}` → FastAPI fails to serialize ObjectId → ValueError: [TypeError(\"'ObjectId' object is not iterable\"), ...]. BLOCKS ALL TRADING. Fix: pop _id before returning, or build response dict from known fields.", "priority": "CRITICAL"},
+      {"endpoint": "POST /api/auth/login (brute force)", "issue": "Lockout never triggers 429. 7 consecutive failed logins with same email+IP all returned 401; no 429 ever returned. Likely cause: request.client.host behind Kubernetes ingress may be constant (127.0.0.1) OR datetime.fromisoformat comparison bug OR login_attempts record not being persisted. Confirmed reproducible via curl. Expected: after 5 failures -> 429.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/trade with very large cash amount", "issue": "Returns 500 instead of 400 when budget is way above balance (e.g. $999,999 vs $1000 balance). Likely shares_for_cost overflows before the balance check (math.exp explodes). Should validate/cap or catch numeric overflow and return 400 'Insufficient balance'."},
+      {"endpoint": "POST /api/admin/markets/{id}/resolve response flow", "issue": "Resolve response itself works (200) but resolving after a user trade is blocked because /api/trade itself is 500, making the end-to-end resolve path untestable until ObjectId fix lands."},
+      {"endpoint": "CORS allow_origin_regex='.*'", "issue": "With allow_credentials=True this is overly permissive for production. Works for preview but should be tightened to known origins before launch."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Auth modal", "issue": "After successful CREATE ACCOUNT click, modal appears to flip back to SIGN IN tab instead of closing or showing authenticated state. Cookies seem to be set but UX is unclear.", "selector": "[data-testid=\"auth-email-input\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Trade execution from UI", "issue": "UI YES/NO buy buttons will inevitably fail because the backend /api/trade returns 500 (ObjectId bug). Users will see a generic error. Needs backend fix first.", "affected_selectors": ["ticket-amount-input", "YES/NO buy buttons"]}
+    ],
+    "design_issues": [
+      {"screen": "Terminal home", "issues": ["Terminal layout is clean, strong contrast green-on-black theme, markets list + chart + ticket render correctly. No visible design issues."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "CRITICAL: Fix /api/trade ObjectId serialization — strip _id from trade_doc before returning OR build response dict explicitly. Apply same pattern to any POST endpoint that returns a dict after insert_one (/api/admin/markets, /api/admin/markets/{id}/resolve if they return inserted docs).",
+    "HIGH: Debug brute-force lockout. Add temporary log of `identifier` and `login_attempts` record per attempt. Likely fixes: (a) also record failure inside the lockout check path, (b) parse X-Forwarded-For to get real client IP, (c) ensure datetime.fromisoformat works on stored string.",
+    "MEDIUM: Add numeric safety in pricing.shares_for_cost / trade_cost to handle enormous cash amounts gracefully (cap or catch OverflowError) and return 400 instead of 500.",
+    "LOW: After successful register via modal, close modal and update header to show logged-in user + balance instead of flipping to SIGN IN tab."
+  ],
+  "critical_code_review_comments": [
+    "auth.py: `_set_cookies` uses secure=False — must be True in production (HTTPS).",
+    "markets.py:254: `await db.trades.insert_one(trade_doc)` mutates trade_doc with ObjectId `_id`; then `return {\"trade\": trade_doc, ...}` triggers serialization failure. Same pattern to audit across admin.py and odds_service.py.",
+    "admin.py:83 create_manual_market returns only `{ok, market_id}` — safe. But market dict is also mutated by insert_one; fine since not returned.",
+    "auth.py brute force: identifier uses `request.client.host` which is unreliable behind proxy; should parse X-Forwarded-For (first entry).",
+    "server.py uses `allow_origin_regex='.*'` with credentials — OK for preview, tighten for prod.",
+    "odds_service background_sync_loop is started but never cancelled on shutdown; minor resource leak on reload.",
+    "No rate limiting on /api/trade or /api/trade/quote — a single logged-in user could flood. Consider basic per-user rate limits."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/__init__.py"
+  ],
+  "success_rate": {"backend": "83% (20/24)", "frontend": "95% (loads clean, auth modal works, markets+chart render, no CORS/console errors other than expected 401 on /auth/me for anon)"},
+  "test_credentials": "Admin: admin@betyes.com / Admin123! (verified works). Test user pattern: TEST_user_<hex>@example.com / Test123!. IMPORTANT: pydantic EmailStr rejects .test TLD — use example.com in tests.",
+  "seed_data_creation": "Fresh TEST_ users created each run (~10). One 'TEST_ Will this market be resolved YES?' manual market created by admin-create test and left in DB (not cleaned up — admin resolve step failed due to trade-500). Consider cleanup.",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "Backend_test.py is pytest-based and ready for reuse. After E1 fixes ObjectId bug in /api/trade, rerun: `pytest /app/backend/tests/backend_test.py -v`. The 4 currently failing tests (test_execute_trade_changes_balance_and_price, test_trade_insufficient_balance, test_admin_create_and_resolve_manual_market, test_brute_force_lockout) should all pass. Frontend looks good; next session should test full buy→close→leaderboard UI flow once trade endpoint is fixed.",
+  "rca_of_the_issue": "1) /api/trade 500: In markets.py execute_trade, `trade_doc` is passed to `db.trades.insert_one(trade_doc)`. Motor inserts and MUTATES the original dict adding a MongoDB-generated ObjectId under key `_id`. The endpoint then returns the same mutated dict wrapped in {trade: trade_doc, ...}. FastAPI's jsonable_encoder cannot serialize bson.ObjectId → ValueError raised → 500. Reproduction: any authenticated POST /api/trade with valid payload. Mitigation: `trade_doc.pop('_id', None)` before returning, OR return a freshly-built dict: `return {'trade': {'id': trade_doc['id'], 'side': ..., 'shares': ..., 'cost': ..., 'avg_price': ..., 'timestamp': ...}, 'market': ..., 'new_balance': ...}`. 2) Brute force: 7 wrong logins all 401 never 429 — needs debug log of identifier and attempt count; likely IP is constant behind ingress but lockout data not matching."
+}

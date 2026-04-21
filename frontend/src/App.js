@@ -1,53 +1,99 @@
-import { useEffect } from "react";
+import { useState, useEffect } from "react";
+import { BrowserRouter, Routes, Route, useNavigate } from "react-router-dom";
+import { Toaster } from "sonner";
 import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
+import { AuthProvider, useAuth } from "@/context/AuthContext";
+import Header from "@/components/terminal/Header";
+import LiveTicker from "@/components/terminal/LiveTicker";
+import MarketsList from "@/components/terminal/MarketsList";
+import MarketView from "@/components/terminal/MarketView";
+import RightPanel from "@/components/terminal/RightPanel";
+import AuthModal from "@/components/auth/AuthModal";
+import WalletSheet from "@/components/wallet/WalletSheet";
+import AdminPanel from "@/pages/AdminPanel";
+import { api } from "@/lib/api";
 
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
+function Terminal() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authTab, setAuthTab] = useState("login");
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
+  const openAuth = (tab = "login") => { setAuthTab(tab); setAuthOpen(true); };
+
+  // keep selected market live-refreshed
   useEffect(() => {
-    helloWorldApi();
-  }, []);
+    if (!selected) return;
+    let alive = true;
+    const int = setInterval(async () => {
+      try {
+        const { data } = await api.get(`/markets/${selected.id}`);
+        if (alive) setSelected(data);
+      } catch {}
+    }, 3000);
+    return () => { alive = false; clearInterval(int); };
+  }, [selected?.id]);
 
   return (
-    <div>
-      <header className="App-header">
-        <a
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
+    <div className="h-screen w-screen flex flex-col bg-black text-white overflow-hidden" data-testid="terminal-root">
+      <Header
+        onOpenAuth={openAuth}
+        onOpenWallet={() => setWalletOpen(true)}
+        onOpenAdmin={() => navigate("/admin")}
+      />
+      <LiveTicker />
+
+      <main className="flex-1 flex min-h-0" data-testid="terminal-main">
+        {/* left */}
+        <div className="w-72 sm:w-80 shrink-0 hidden md:block">
+          <MarketsList selectedId={selected?.id} onSelect={setSelected} />
+        </div>
+        {/* center */}
+        <div className="flex-1 min-w-0">
+          <MarketView
+            market={selected}
+            onOpenAuth={openAuth}
+            onMarketUpdated={() => setRefreshKey((k) => k + 1)}
+          />
+        </div>
+        {/* right */}
+        <div className="w-80 sm:w-96 shrink-0 hidden lg:block">
+          <RightPanel market={selected} onOpenAuth={openAuth} refreshKey={refreshKey} />
+        </div>
+      </main>
+
+      {/* mobile fallback: show only markets list below chart (stacked) */}
+      <div className="md:hidden h-48 border-t border-zinc-800 shrink-0">
+        <MarketsList selectedId={selected?.id} onSelect={setSelected} />
+      </div>
+
+      <AuthModal open={authOpen} onOpenChange={setAuthOpen} defaultTab={authTab} />
+      <WalletSheet open={walletOpen} onOpenChange={setWalletOpen} />
     </div>
   );
-};
+}
 
 function App() {
   return (
-    <div className="App">
+    <AuthProvider>
       <BrowserRouter>
+        <Toaster position="top-right" theme="dark" toastOptions={{
+          style: {
+            background: "#0A0A0A", border: "1px solid #27272A",
+            borderRadius: 0, color: "#fff", fontFamily: "JetBrains Mono, monospace",
+            fontSize: "12px"
+          }
+        }} />
         <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
+          <Route path="/" element={<Terminal />} />
+          <Route path="/admin" element={<AdminPanel />} />
         </Routes>
       </BrowserRouter>
-    </div>
+    </AuthProvider>
   );
 }
 
