@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 5 bug-fix re-test. Verified the CRITICAL fix in /app/backend/payments.py::get_checkout_status — now wrapped in try/except (HTTPException + generic Exception) returning a safe fallback from payment_transactions (status='open'/last-known, payment_status='initiated'/last-known, credited=false). Full regression suite 49/49 PASS. Manual curl confirmed 3 consecutive status polls return 200 with credited=false and user balance unchanged (idempotency preserved). Stripe flag reset to False at end of run.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "payments.py::_get_stripe", "issue": "Reconstructs StripeCheckout client per-request (carryover from it4, not regressed)."},
+      {"endpoint": "payments.py::stripe_webhook", "issue": "Webhook handler re-creates StripeCheckout without checking stripe_enabled — if admin disables stripe AFTER payment, webhooks still credit (carryover)."},
+      {"endpoint": "payments.create_checkout_session", "issue": "No unique index on payment_transactions.session_id (carryover)."},
+      {"endpoint": "deposit_listener.refresh_user_deposits", "issue": "Hard-coded USD rates for MATIC/ETH/SOL — should read admin config or oracle (carryover)."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_iteration3.py",
+    "/app/backend/tests/test_iteration4.py",
+    "/app/test_reports/pytest/pytest_iteration5.xml"
+  ],
+  "action_items": [
+    "(Optional, non-blocking) Add unique index on payment_transactions.session_id to prevent duplicate rows under retry.",
+    "(Optional) Add structured audit log on webhook-credited deposits (event_id, user_id, amount).",
+    "(Optional) Webhook handler should short-circuit if stripe_enabled=false to avoid crediting after disable.",
+    "(Optional) Replace hard-coded NATIVE_RATES in deposit_listener with admin config / oracle."
+  ],
+  "critical_code_review_comments": [
+    "FIX VERIFIED: payments.py::get_checkout_status now has layered try/except: catches HTTPException (admin disabled / key missing) and generic Exception (CheckoutError from emergentintegrations); both branches return the pre-built `safe` dict constructed from persisted payment_transactions row. Result: never 500s, frontend polling loop stays healthy, credited flag preserves idempotency.",
+    "Idempotency still intact: the `if new_status=='paid' and not tx.get('credited')` guard in the happy path is only reached when upstream retrieval succeeds; in the fallback branch no $inc is performed, so multiple failed polls never credit. Confirmed via 3 consecutive polls with balance unchanged at 1000.0.",
+    "Fallback returns tx-level `amount`, `currency`, `credited` — consistent with happy-path response shape. Frontend doesn't need a branch."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (49/49)", "frontend": "not tested this iteration (backend only)"},
+  "test_credentials": "Admin: admin@betyes.com / Admin123! (verified).",
+  "seed_data_creation": "1 TEST_it5_<hex> user registered + 1 open payment_transactions row (payment_status='initiated', credited=false). Module fixtures in test_iteration4.py also created ~1 TEST_it4 user. No cleanup performed. Stripe flag reset to False at end of run.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 5 = clean bug-fix pass. 49/49 tests green via `pytest /app/backend/tests/ -v`. The previously-failing `test_status_does_not_credit_when_unpaid` now passes because payments.py returns 200 with credited=false even when Stripe upstream (sk_test_emergent) returns 'No such checkout.session'. Manual curl verified: 3 consecutive polls → all 200, credited=false, balance unchanged. Stripe flag is False at end. No open blockers. Next testing agent can start fresh on any new feature without re-running this fix.",
+  "rca_of_the_issue": "FIXED in iteration 5. Root cause (iter 4): payments.py::get_checkout_status called `await stripe.get_checkout_status(session_id)` without try/except; emergentintegrations.payments.stripe.checkout.CheckoutError ('No such checkout.session') propagated to FastAPI as 500. Fix (iter 5, verified): build `safe` response from persisted payment_transactions row first, then wrap upstream call in try/except HTTPException and try/except Exception — both branches return `safe` (status=tx.checkout_status||'open', payment_status=tx.payment_status||'unpaid', credited=tx.credited||False). Preserves idempotency because the $inc on users.balance only runs in the happy-path branch when upstream returns paid AND credited was False."
+}

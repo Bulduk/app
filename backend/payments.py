@@ -96,10 +96,27 @@ async def get_checkout_status(session_id: str, user: dict = Depends(get_current_
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    stripe = await _get_stripe(db)
-    status = await stripe.get_checkout_status(session_id)
+    # Default safe response if upstream retrieval fails
+    safe = {
+        "session_id": session_id,
+        "status": tx.get("checkout_status", "open"),
+        "payment_status": tx.get("payment_status", "unpaid"),
+        "amount": float(tx["amount"]),
+        "currency": tx.get("currency", "usd"),
+        "credited": bool(tx.get("credited", False)),
+    }
 
-    new_status = status.payment_status  # 'paid' | 'unpaid' | 'no_payment_required'
+    try:
+        stripe = await _get_stripe(db)
+        status = await stripe.get_checkout_status(session_id)
+    except HTTPException:
+        # admin disabled stripe or key missing — return last-known state
+        return safe
+    except Exception as e:
+        logger.warning(f"Stripe status retrieve failed for {session_id}: {e}")
+        return safe
+
+    new_status = status.payment_status
     update = {"payment_status": new_status, "checkout_status": status.status,
               "updated_at": datetime.now(timezone.utc).isoformat()}
 
