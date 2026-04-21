@@ -17,8 +17,10 @@ export default function MarketView({ market, onOpenAuth, onMarketUpdated }) {
   const [chart, setChart] = useState([]);
   const [tf, setTf] = useState("6h");
   const [side, setSide] = useState("YES");
+  const [orderType, setOrderType] = useState("market"); // market | limit
   const [mode, setMode] = useState("cash"); // cash | shares
   const [amount, setAmount] = useState(10);
+  const [limitPrice, setLimitPrice] = useState(0.5);
   const [quote, setQuote] = useState(null);
   const [busy, setBusy] = useState(false);
   const [prevYes, setPrevYes] = useState(market?.yes_price || 0.5);
@@ -84,13 +86,24 @@ export default function MarketView({ market, onOpenAuth, onMarketUpdated }) {
     if (market.status !== "open") return toast.error("Market closed");
     setBusy(true);
     try {
-      const { data } = await api.post("/trade", {
-        market_id: market.id,
-        side,
-        mode,
-        amount: Number(amount),
-      });
-      toast.success(`Bought ${data.trade.shares} ${side} shares for $${data.trade.cost}`);
+      if (orderType === "limit") {
+        const budget = mode === "cash" ? Number(amount) : Number(amount) * Number(limitPrice);
+        const { data } = await api.post("/orders/limit", {
+          market_id: market.id,
+          side,
+          trigger_price: Number(limitPrice),
+          budget,
+        });
+        toast.success(`Limit ${side} placed @ ${(data.trigger_price * 100).toFixed(1)}¢`);
+      } else {
+        const { data } = await api.post("/trade", {
+          market_id: market.id,
+          side,
+          mode,
+          amount: Number(amount),
+        });
+        toast.success(`Bought ${data.trade.shares} ${side} shares for $${data.trade.cost}`);
+      }
       await refresh();
       onMarketUpdated?.();
     } catch (e) {
@@ -208,6 +221,24 @@ export default function MarketView({ market, onOpenAuth, onMarketUpdated }) {
 
       {/* order ticket */}
       <div className="border-t border-zinc-800 p-4 shrink-0" data-testid="order-ticket">
+        {/* market / limit switch */}
+        <div className="flex items-center border border-zinc-800 bg-zinc-950 h-8 mb-2">
+          <button
+            onClick={() => setOrderType("market")}
+            data-testid="ticket-type-market"
+            className={`flex-1 h-full text-[10px] uppercase tracking-wider font-bold ${
+              orderType === "market" ? "bg-zinc-800 text-white" : "text-zinc-500"
+            }`}
+          >Market</button>
+          <button
+            onClick={() => setOrderType("limit")}
+            data-testid="ticket-type-limit"
+            className={`flex-1 h-full text-[10px] uppercase tracking-wider font-bold ${
+              orderType === "limit" ? "bg-zinc-800 text-[#F59E0B]" : "text-zinc-500"
+            }`}
+          >Limit</button>
+        </div>
+
         <div className="grid grid-cols-2 gap-2 mb-3">
           <button
             onClick={() => setSide("YES")}
@@ -286,6 +317,28 @@ export default function MarketView({ market, onOpenAuth, onMarketUpdated }) {
         </div>
 
         {/* quote preview */}
+        {orderType === "limit" && (
+          <div className="border border-[#F59E0B]/40 bg-[#F59E0B]/5 p-2 mb-3" data-testid="ticket-limit-row">
+            <div className="text-[9px] uppercase tracking-[0.15em] text-[#F59E0B] mb-1 font-bold">
+              Fire when {side} price ≤
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min="2"
+                max="98"
+                step="1"
+                value={Math.round(limitPrice * 100)}
+                onChange={(e) => setLimitPrice(Number(e.target.value) / 100)}
+                data-testid="ticket-limit-slider"
+                className="flex-1 accent-[#F59E0B]"
+              />
+              <span className="font-mono text-sm text-[#F59E0B] w-12 text-right">
+                {(limitPrice * 100).toFixed(0)}¢
+              </span>
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-3 gap-0 border border-zinc-800 mb-3" data-testid="ticket-quote">
           <div className="p-2 border-r border-zinc-800">
             <div className="text-[9px] uppercase tracking-[0.15em] text-zinc-500">Shares</div>
@@ -311,7 +364,8 @@ export default function MarketView({ market, onOpenAuth, onMarketUpdated }) {
               : "bg-[#FF3B30] hover:bg-[#D32F2F] text-white"
           }`}
         >
-          {busy ? "Executing…" : !user || user === false ? "Sign In To Trade" : `Buy ${side}`}
+          {busy ? "Executing…" : !user || user === false ? "Sign In To Trade" :
+            orderType === "limit" ? `Place Limit ${side}` : `Buy ${side}`}
         </button>
       </div>
     </div>

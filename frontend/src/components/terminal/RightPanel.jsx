@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
-import { Brain, BookOpen, Stack, Receipt } from "@phosphor-icons/react";
+import { Brain, BookOpen, Stack, Receipt, Lightning } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 export default function RightPanel({ market, onOpenAuth, refreshKey }) {
@@ -10,7 +10,8 @@ export default function RightPanel({ market, onOpenAuth, refreshKey }) {
   const tabs = [
     { id: "ai", label: "AI", icon: Brain },
     { id: "book", label: "Book", icon: BookOpen },
-    { id: "positions", label: "Positions", icon: Stack },
+    { id: "positions", label: "Pos", icon: Stack },
+    { id: "orders", label: "Orders", icon: Lightning },
     { id: "trades", label: "Tape", icon: Receipt },
   ];
 
@@ -39,6 +40,7 @@ export default function RightPanel({ market, onOpenAuth, refreshKey }) {
         {tab === "ai" && <AiTab market={market} />}
         {tab === "book" && <OrderBook market={market} />}
         {tab === "positions" && <PositionsTab onOpenAuth={onOpenAuth} refreshKey={refreshKey} />}
+        {tab === "orders" && <OrdersTab onOpenAuth={onOpenAuth} refreshKey={refreshKey} />}
         {tab === "trades" && <TradesTab market={market} />}
       </div>
     </div>
@@ -236,13 +238,16 @@ function PositionsTab({ onOpenAuth, refreshKey }) {
             <span>Val ${p.value.toFixed(2)}</span>
           </div>
           {p.market_status === "open" && (
-            <button
-              onClick={() => close(p.id)}
-              data-testid={`position-close-${p.id}`}
-              className="w-full h-6 border border-zinc-800 hover:border-[#FF3B30] text-[10px] uppercase tracking-wider text-zinc-400 hover:text-[#FF3B30] transition-colors"
-            >
-              Close Position
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => close(p.id)}
+                data-testid={`position-close-${p.id}`}
+                className="flex-1 h-6 border border-zinc-800 hover:border-[#FF3B30] text-[10px] uppercase tracking-wider text-zinc-400 hover:text-[#FF3B30] transition-colors"
+              >
+                Close
+              </button>
+              <StopLossButton position={p} />
+            </div>
           )}
           {p.market_status === "resolved" && (
             <div className={`w-full h-6 flex items-center justify-center text-[10px] uppercase tracking-wider font-bold ${p.market_outcome === p.side ? "text-[#00E676] border border-[#00E676]/40" : "text-[#FF3B30] border border-[#FF3B30]/40"}`}>
@@ -295,6 +300,152 @@ function TradesTab({ market }) {
           <span className="text-right text-zinc-300">{(t.avg_price * 100).toFixed(1)}¢</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+
+
+function StopLossButton({ position }) {
+  const [open, setOpen] = useState(false);
+  const [price, setPrice] = useState(
+    Math.max(2, Math.round((position.current_price - 0.05) * 100))
+  );
+  const submit = async () => {
+    try {
+      await api.post("/orders/stop-loss", {
+        position_id: position.id,
+        trigger_price: price / 100,
+      });
+      toast.success(`Stop-loss set @ ${price}¢`);
+      setOpen(false);
+    } catch (e) {
+      toast.error(formatApiError(e?.response?.data?.detail));
+    }
+  };
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        data-testid={`position-stoploss-${position.id}`}
+        className="flex-1 h-6 border border-zinc-800 hover:border-[#F59E0B] text-[10px] uppercase tracking-wider text-zinc-400 hover:text-[#F59E0B] transition-colors"
+      >
+        Stop-Loss
+      </button>
+    );
+  }
+  return (
+    <div className="flex-1 flex items-center gap-1 border border-[#F59E0B] bg-[#F59E0B]/10 h-6 px-1" data-testid={`position-stoploss-form-${position.id}`}>
+      <input
+        type="number"
+        min="2"
+        max="98"
+        value={price}
+        onChange={(e) => setPrice(Number(e.target.value))}
+        className="w-10 bg-transparent font-mono text-[10px] text-white outline-none"
+      />
+      <span className="text-[9px] text-[#F59E0B]">¢</span>
+      <button onClick={submit} className="text-[9px] uppercase tracking-wider font-bold text-[#F59E0B] ml-auto">
+        Set
+      </button>
+      <button onClick={() => setOpen(false)} className="text-[9px] uppercase text-zinc-500">
+        ✕
+      </button>
+    </div>
+  );
+}
+
+function OrdersTab({ onOpenAuth, refreshKey }) {
+  const { user } = useAuth();
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user || user === false) { setLoading(false); return; }
+    let alive = true;
+    const load = async () => {
+      try {
+        const { data } = await api.get("/orders");
+        if (alive) setOrders(data.orders || []);
+      } catch {}
+      finally { if (alive) setLoading(false); }
+    };
+    load();
+    const t = setInterval(load, 4000);
+    return () => { alive = false; clearInterval(t); };
+  }, [user, refreshKey]);
+
+  const cancel = async (id) => {
+    try {
+      await api.post(`/orders/${id}/cancel`);
+      toast.success("Order cancelled");
+      const { data } = await api.get("/orders");
+      setOrders(data.orders || []);
+    } catch (e) {
+      toast.error(formatApiError(e?.response?.data?.detail));
+    }
+  };
+
+  if (!user || user === false) {
+    return (
+      <div className="p-6 text-center">
+        <p className="text-xs text-zinc-400 mb-3">Sign in to see open orders.</p>
+        <button onClick={() => onOpenAuth("login")} className="h-8 px-4 bg-[#00E676] text-black font-bold text-xs uppercase tracking-wider">Sign In</button>
+      </div>
+    );
+  }
+  if (loading) return <div className="p-3 text-xs text-zinc-600 font-mono">Loading…</div>;
+
+  const active = orders.filter((o) => o.status === "active");
+  const history = orders.filter((o) => o.status !== "active").slice(0, 15);
+
+  return (
+    <div data-testid="orders-tab">
+      <div className="px-3 py-2 border-b border-zinc-800 flex justify-between">
+        <span className="panel-title">Active Orders</span>
+        <span className="text-[10px] font-mono text-zinc-500">{active.length}</span>
+      </div>
+      {active.length === 0 && <div className="p-3 text-xs text-zinc-600 font-mono">No active orders.</div>}
+      {active.map((o) => (
+        <div key={o.id} className="p-2.5 border-b border-zinc-800/50" data-testid={`order-${o.id}`}>
+          <div className="flex items-center justify-between mb-1">
+            <span className={`text-[10px] uppercase tracking-wider font-bold ${o.type === "limit_buy" ? "text-[#F59E0B]" : "text-[#FF3B30]"}`}>
+              {o.type === "limit_buy" ? `LIMIT ${o.side}` : `STOP ${o.side}`}
+            </span>
+            <span className="text-[10px] font-mono text-white">
+              @ {(o.trigger_price * 100).toFixed(1)}¢
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500 mb-1.5">
+            {o.type === "limit_buy" ? <span>Budget ${o.budget.toFixed(2)}</span> : <span>pos {o.position_id?.slice(0, 6)}</span>}
+            <span>{new Date(o.created_at).toLocaleTimeString()}</span>
+          </div>
+          <button
+            onClick={() => cancel(o.id)}
+            data-testid={`order-cancel-${o.id}`}
+            className="w-full h-6 border border-zinc-800 hover:border-[#FF3B30] text-[10px] uppercase tracking-wider text-zinc-400 hover:text-[#FF3B30]"
+          >
+            Cancel
+          </button>
+        </div>
+      ))}
+      {history.length > 0 && (
+        <>
+          <div className="px-3 py-2 border-b border-zinc-800 mt-2">
+            <span className="panel-title">History</span>
+          </div>
+          {history.map((o) => (
+            <div key={o.id} className="p-2 border-b border-zinc-800/30 text-[10px] font-mono">
+              <div className="flex items-center justify-between">
+                <span className={o.status === "filled" ? "text-[#00E676]" : "text-zinc-500"}>
+                  {o.status.toUpperCase()} · {o.type === "limit_buy" ? `LIMIT ${o.side}` : `STOP ${o.side}`}
+                </span>
+                <span className="text-zinc-500">{(o.trigger_price * 100).toFixed(1)}¢</span>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
     </div>
   );
 }

@@ -274,6 +274,20 @@ async def execute_trade(payload: TradeIn, user: dict = Depends(get_current_user)
         "timestamp": trade_doc["timestamp"],
     })
 
+    # broadcast live tick over websocket
+    try:
+        from websocket_manager import manager
+        await manager.broadcast({
+            "type": "market_update",
+            "market_id": payload.market_id,
+            "yes_price": snap["yes_price"],
+            "no_price": snap["no_price"],
+            "last_side": payload.side,
+            "last_shares": round(shares, 2),
+        })
+    except Exception:
+        pass
+
     return {
         "trade": {k: v for k, v in trade_doc.items() if k != "user_id"},
         "market": {"yes_price": snap["yes_price"], "no_price": snap["no_price"]},

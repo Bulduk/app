@@ -31,7 +31,13 @@ body,
     color: var(--text-primary);
     font-family: "IBM Plex Sans", sans-serif;
     -webkit-font-smoothing: antialiased;
-    overflow: hidden;
+}
+
+html, body {
+    /* allow page scroll when the terminal can't fit (short viewports, admin route) */
+    overflow-x: hidden;
+    overflow-y: auto;
+    min-height: 100%;
 }
 
 body {

@@ -1,0 +1,56 @@
+{
+  "summary": "Iteration 3 full-stack verification of BetYes. Extended backend regression suite to 37 tests (all PASS, 100%): adds public/config expansion (walletconnect + chains), admin config GET/POST for all 9 new integration keys with mask/set flags, /api/scores/live empty-when-no-key, limit order create/escrow/list/cancel/refund, limit auto-fire via worker (3s loop), stop-loss create/auto-fire, WebSocket /api/ws/ticks broadcasting market_update on /api/trade, and rate-limit 429 after 30 rapid /api/trade/quote. Frontend: body overflow-y=auto (scroll fix confirmed), Market/Limit tabs render, ticket-limit-slider + FIRE WHEN YES PRICE <= row + PLACE LIMIT YES button appear on Limit tab; RightPanel has 5 tabs (AI, BOOK, POS, ORDERS, TAPE), Orders tab lists active orders with cancel; Positions panel shows Stop-Loss buttons; Admin panel renders all 9 admin-keyfield-<key> rows after admin login.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "CORS allow_origin_regex='.*' with allow_credentials=True", "issue": "Still overly permissive; tighten origins before production launch."},
+      {"endpoint": "rate_limit_trades middleware", "issue": "In-memory _rate_state dict is per-process; will not work across multiple uvicorn workers. Acceptable for single-worker preview, but will fail under horizontal scaling."},
+      {"endpoint": "rate_limit_trades key derivation", "issue": "Uses first 32 chars of access_token cookie as identity; anon users all share request.client.host, so a bad actor could exhaust shared 30/10s bucket for all anon users on /trade/quote."},
+      {"endpoint": "orders_worker_loop", "issue": "Polls every 3s with no backoff and no shutdown-cancel. Low volume today, but will not scale and leaks on hot-reload."},
+      {"endpoint": "odds_service background_sync_loop + orders_worker_loop", "issue": "Neither task is cancelled in @app.on_event('shutdown'); minor resource leak on reload (carryover from iteration_2)."},
+      {"endpoint": "WebSocket /api/ws/ticks", "issue": "No auth check on socket; anyone can connect and see market_update broadcasts. Not sensitive today (public market prices), but flag for future private-channel use."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Chart container (initial mount)", "issues": ["Recharts logs width(-1)/height(-1) warnings on first render; cosmetic (carryover)."]},
+      {"screen": "Auth modal", "issues": ["A11y warning: Missing Description/aria-describedby on DialogContent (carryover)."]},
+      {"screen": "WebSocket client", "issues": ["Browser console logs 'WebSocket is closed before the connection is established' on initial mount — socket reconnects, but the noisy log suggests the useTickSocket hook opens before component settles. Cosmetic."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_iteration3.py",
+    "/app/backend/tests/pytest.ini",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Optional) Tighten CORS origins for production (carryover).",
+    "(Optional) Move rate-limit state to Redis or per-process with sticky sessions before scaling.",
+    "(Optional) Add auth / subscription scopes to /api/ws/ticks if you plan to push private order events.",
+    "(Optional) Cancel background tasks (orders_worker_loop, background_sync_loop) in shutdown hook.",
+    "(Optional) Suppress initial WebSocket error log by waiting for chart container to mount before opening socket."
+  ],
+  "critical_code_review_comments": [
+    "orders.py limit-buy path correctly escrows budget up front, refunds unused remainder on fill, and refunds full budget on cancel — verified in tests.",
+    "orders._fire_stop_loss correctly zeros position.shares and credits proceeds; position is then filtered out of /api/positions (shares>0 filter) — expected behaviour.",
+    "admin.py mask() prefixes 4+4 chars; remember this exposes partial key; fine for UI display, but never return raw keys anywhere.",
+    "server.py rate_limit_trades whitelist is hardcoded string match — any typo in a new endpoint silently removes protection. Consider a decorator or FastAPI dependency.",
+    "websocket_manager manager.broadcast is fire-and-forget; if one client hangs it could back-pressure. Add per-socket send timeout for prod.",
+    "pricing.shares_for_cost is used inside the orders worker; an exception is swallowed and order stays active forever. Consider marking order 'errored' after N failures.",
+    "Scores endpoint returns count=len(scores); test confirms empty-case. Add caching header so frontend doesn't hammer when key is unset."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration3.py",
+    "/app/backend/tests/pytest.ini"
+  ],
+  "success_rate": {"backend": "100% (37/37)", "frontend": "100% (scroll fix, Market/Limit tabs+slider, 5 right-panel tabs incl. Orders w/ cancel, Stop-Loss on positions, 9/9 admin keyfields render)"},
+  "test_credentials": "Admin: admin@betyes.com / Admin123! (verified). Test users created as TEST_it3_<hex>@example.com and TEST_ui3*_<hex>@example.com.",
+  "seed_data_creation": "Pytest run creates ~4 TEST_it3 users, 2 TEST_ admin-created markets (TEST LIMIT, TEST SL) left as open, plus a couple of TEST limit/stop-loss orders in 'filled'/'cancelled' state. Frontend run adds one TEST_ui3b user with an open limit order. Not cleaned up automatically.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Suite now at 37 tests across backend_test.py (24 regression) and test_iteration3.py (13 new). pytest.ini sets asyncio_mode=auto so the websocket test runs. To retest: pytest /app/backend/tests/ -v --junitxml=/app/test_reports/pytest/pytest_results.xml. New endpoints covered: /api/public/config (has_wallet_connect, chains), /api/admin/config (all 9 new keys + masks/set flags), /api/scores/live, /api/orders (list), /api/orders/limit, /api/orders/stop-loss, /api/orders/{id}/cancel, /api/ws/ticks (websockets lib), and rate-limit 429. Frontend testids verified: ticket-type-market, ticket-type-limit, ticket-limit-slider, ticket-limit-row, right-tab-orders, right-tab-positions, admin-keyfield-<key> (9 of them). No blocker bugs. All action items are optional production-hardening polish.",
+  "rca_of_the_issue": "No failing features. One test initially failed (test_stop_loss_auto_fires) due to /api/positions filtering shares>0 — fixed in test assertion (expect empty list after stop-loss fires, since position no longer qualifies). Not a product bug."
+}

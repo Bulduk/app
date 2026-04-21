@@ -11,8 +11,9 @@ export default function AdminPanel() {
 
   const [config, setConfig] = useState(null);
   const [stats, setStats] = useState(null);
-  const [oddsKey, setOddsKey] = useState("");
-  const [stripeKey, setStripeKey] = useState("");
+  const [keys, setKeys] = useState({});
+
+  const setKey = (k, v) => setKeys((prev) => ({ ...prev, [k]: v }));
 
   const [form, setForm] = useState({
     category: "Soccer",
@@ -122,77 +123,147 @@ export default function AdminPanel() {
 
         {/* config */}
         <div className="border border-zinc-800">
-          <div className="px-4 h-10 border-b border-zinc-800 flex items-center">
-            <span className="panel-title">Integrations</span>
+          <div className="px-4 h-10 border-b border-zinc-800 flex items-center justify-between">
+            <span className="panel-title">Integrations · Add/Update API Keys</span>
+            <span className="text-[10px] font-mono text-zinc-500">
+              Stripe keys, WalletConnect, RPC URLs & more
+            </span>
           </div>
-          <div className="p-4 space-y-4">
-            <Row label="The Odds API Key"
-                 value={config?.odds_api_key_set ? `SET · ${config.odds_api_key_masked}` : "NOT SET"}
-                 valueOk={config?.odds_api_key_set}>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={oddsKey}
-                  onChange={(e) => setOddsKey(e.target.value)}
-                  placeholder="Paste Odds API key"
-                  data-testid="admin-odds-key-input"
-                  className="flex-1 h-9 bg-black border border-zinc-800 px-2 font-mono text-xs focus:border-zinc-500 outline-none"
-                />
-                <button
-                  onClick={() => { saveConfig({ odds_api_key: oddsKey }); setOddsKey(""); }}
-                  data-testid="admin-odds-save-button"
-                  className="h-9 px-3 bg-[#00E676] text-black font-bold text-xs uppercase tracking-wider"
-                >Save</button>
-                <button
-                  onClick={sync}
-                  data-testid="admin-odds-sync-button"
-                  className="h-9 px-3 border border-zinc-800 hover:border-[#F59E0B] text-[#F59E0B] text-xs uppercase tracking-wider font-bold"
-                >Sync Now</button>
-              </div>
-            </Row>
+          <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-3">
 
-            <Row label="Stripe (Card Payments)"
-                 value={config?.stripe_enabled ? "ENABLED" : "DISABLED"}
-                 valueOk={config?.stripe_enabled}>
+            <KeyField
+              id="odds_api_key"
+              label="The Odds API Key"
+              help="Get free key at the-odds-api.com (500 req/mo)"
+              valueMasked={config?.odds_api_key_masked}
+              valueSet={config?.odds_api_key_set}
+              input={keys.odds_api_key || ""}
+              onChange={(v) => setKey("odds_api_key", v)}
+              onSave={() => { saveConfig({ odds_api_key: keys.odds_api_key }); setKey("odds_api_key", ""); }}
+              extra={<button onClick={sync} data-testid="admin-odds-sync-button"
+                className="h-9 px-3 border border-zinc-800 hover:border-[#F59E0B] text-[#F59E0B] text-xs uppercase tracking-wider font-bold">Sync Now</button>}
+            />
+
+            <KeyField
+              id="walletconnect_project_id"
+              label="WalletConnect Project ID"
+              help="cloud.reown.com (ex-walletconnect) — free tier"
+              valueMasked={config?.walletconnect_project_id_masked}
+              valueSet={config?.walletconnect_project_id_set}
+              input={keys.walletconnect_project_id || ""}
+              onChange={(v) => setKey("walletconnect_project_id", v)}
+              onSave={() => { saveConfig({ walletconnect_project_id: keys.walletconnect_project_id }); setKey("walletconnect_project_id", ""); }}
+            />
+
+            <KeyField
+              id="polygon_rpc_url"
+              label="Polygon RPC URL"
+              help="alchemy.com / infura.io — for deposit listener"
+              valueMasked={config?.polygon_rpc_url_masked}
+              valueSet={config?.polygon_rpc_url_set}
+              input={keys.polygon_rpc_url || ""}
+              onChange={(v) => setKey("polygon_rpc_url", v)}
+              onSave={() => { saveConfig({ polygon_rpc_url: keys.polygon_rpc_url }); setKey("polygon_rpc_url", ""); }}
+            />
+
+            <KeyField
+              id="base_rpc_url"
+              label="Base RPC URL"
+              help="alchemy.com — base-mainnet endpoint"
+              valueMasked={config?.base_rpc_url_masked}
+              valueSet={config?.base_rpc_url_set}
+              input={keys.base_rpc_url || ""}
+              onChange={(v) => setKey("base_rpc_url", v)}
+              onSave={() => { saveConfig({ base_rpc_url: keys.base_rpc_url }); setKey("base_rpc_url", ""); }}
+            />
+
+            <KeyField
+              id="solana_rpc_url"
+              label="Solana RPC URL"
+              help="helius.xyz / quicknode — mainnet-beta"
+              valueMasked={config?.solana_rpc_url_masked}
+              valueSet={config?.solana_rpc_url_set}
+              input={keys.solana_rpc_url || ""}
+              onChange={(v) => setKey("solana_rpc_url", v)}
+              onSave={() => { saveConfig({ solana_rpc_url: keys.solana_rpc_url }); setKey("solana_rpc_url", ""); }}
+            />
+
+            <KeyField
+              id="live_scores_api_key"
+              label="Live Scores API Key (optional)"
+              help="Alt provider — defaults to Odds API /scores"
+              valueMasked={config?.live_scores_api_key_masked}
+              valueSet={config?.live_scores_api_key_set}
+              input={keys.live_scores_api_key || ""}
+              onChange={(v) => setKey("live_scores_api_key", v)}
+              onSave={() => { saveConfig({ live_scores_api_key: keys.live_scores_api_key }); setKey("live_scores_api_key", ""); }}
+            />
+          </div>
+
+          {/* Stripe block */}
+          <div className="border-t border-zinc-800 p-4 bg-black/40">
+            <div className="flex items-center justify-between mb-3">
+              <span className="panel-title">Stripe · Card Payments</span>
               <div className="flex items-center gap-2">
+                <span className={`font-mono text-xs font-bold ${config?.stripe_enabled ? "text-[#00E676]" : "text-[#FF3B30]"}`}>
+                  {config?.stripe_enabled ? "ENABLED" : "DISABLED"}
+                </span>
                 <button
                   onClick={() => saveConfig({ stripe_enabled: !config?.stripe_enabled })}
                   data-testid="admin-stripe-toggle-button"
-                  className={`h-9 px-3 font-bold text-xs uppercase tracking-wider ${
+                  className={`h-8 px-3 font-bold text-xs uppercase tracking-wider ${
                     config?.stripe_enabled ? "bg-[#FF3B30] text-white" : "bg-[#00E676] text-black"
                   }`}
                 >
                   {config?.stripe_enabled ? "Disable" : "Enable"}
                 </button>
-                <input
-                  type="text"
-                  value={stripeKey}
-                  onChange={(e) => setStripeKey(e.target.value)}
-                  placeholder={config?.stripe_api_key_set ? `Set · ${config.stripe_api_key_masked}` : "sk_test_..."}
-                  data-testid="admin-stripe-key-input"
-                  className="flex-1 h-9 bg-black border border-zinc-800 px-2 font-mono text-xs focus:border-zinc-500 outline-none"
-                />
-                <button
-                  onClick={() => { saveConfig({ stripe_api_key: stripeKey }); setStripeKey(""); }}
-                  data-testid="admin-stripe-save-button"
-                  className="h-9 px-3 border border-zinc-800 hover:border-zinc-500 text-xs uppercase tracking-wider"
-                >Save Key</button>
               </div>
-            </Row>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              <KeyField
+                id="stripe_api_key" label="Stripe Secret Key" help="sk_test_… or sk_live_…"
+                valueMasked={config?.stripe_api_key_masked} valueSet={config?.stripe_api_key_set}
+                input={keys.stripe_api_key || ""} onChange={(v) => setKey("stripe_api_key", v)}
+                onSave={() => { saveConfig({ stripe_api_key: keys.stripe_api_key }); setKey("stripe_api_key", ""); }}
+                compact
+              />
+              <KeyField
+                id="stripe_publishable_key" label="Stripe Publishable Key" help="pk_test_… or pk_live_…"
+                valueMasked={config?.stripe_publishable_key_masked} valueSet={config?.stripe_publishable_key_set}
+                input={keys.stripe_publishable_key || ""} onChange={(v) => setKey("stripe_publishable_key", v)}
+                onSave={() => { saveConfig({ stripe_publishable_key: keys.stripe_publishable_key }); setKey("stripe_publishable_key", ""); }}
+                compact
+              />
+              <KeyField
+                id="stripe_webhook_secret" label="Stripe Webhook Secret" help="whsec_…"
+                valueMasked={config?.stripe_webhook_secret_masked} valueSet={config?.stripe_webhook_secret_set}
+                input={keys.stripe_webhook_secret || ""} onChange={(v) => setKey("stripe_webhook_secret", v)}
+                onSave={() => { saveConfig({ stripe_webhook_secret: keys.stripe_webhook_secret }); setKey("stripe_webhook_secret", ""); }}
+                compact
+              />
+            </div>
+          </div>
 
-            <Row label="AI Analysis (Claude 4.5)"
-                 value={config?.ai_enabled ? "ENABLED" : "DISABLED"}
-                 valueOk={config?.ai_enabled}>
+          {/* AI toggle */}
+          <div className="border-t border-zinc-800 p-4 flex items-center justify-between">
+            <div>
+              <div className="panel-title mb-1">AI Analysis · Claude Sonnet 4.5</div>
+              <p className="text-[11px] text-zinc-500">Emergent Universal Key · free included</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`font-mono text-xs font-bold ${config?.ai_enabled ? "text-[#00E676]" : "text-[#FF3B30]"}`}>
+                {config?.ai_enabled ? "ENABLED" : "DISABLED"}
+              </span>
               <button
                 onClick={() => saveConfig({ ai_enabled: !config?.ai_enabled })}
                 data-testid="admin-ai-toggle-button"
-                className={`h-9 px-3 font-bold text-xs uppercase tracking-wider ${
+                className={`h-8 px-3 font-bold text-xs uppercase tracking-wider ${
                   config?.ai_enabled ? "bg-[#FF3B30] text-white" : "bg-[#00E676] text-black"
                 }`}
               >
                 {config?.ai_enabled ? "Disable" : "Enable"}
               </button>
-            </Row>
+            </div>
           </div>
         </div>
 
@@ -262,6 +333,37 @@ function Row({ label, value, valueOk, children }) {
         <span className={`font-mono text-xs font-bold ${valueOk ? "text-[#00E676]" : "text-[#FF3B30]"}`}>{value}</span>
       </div>
       {children}
+    </div>
+  );
+}
+
+function KeyField({ id, label, help, valueMasked, valueSet, input, onChange, onSave, extra, compact }) {
+  return (
+    <div className={`border border-zinc-800 p-3 bg-[#0A0A0A] ${compact ? "" : ""}`} data-testid={`admin-keyfield-${id}`}>
+      <div className="flex items-center justify-between mb-1">
+        <span className="panel-title">{label}</span>
+        <span className={`font-mono text-[10px] font-bold ${valueSet ? "text-[#00E676]" : "text-zinc-600"}`}>
+          {valueSet ? `SET · ${valueMasked}` : "NOT SET"}
+        </span>
+      </div>
+      {help && <p className="text-[10px] text-zinc-500 mb-2">{help}</p>}
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Paste value and save"
+          data-testid={`admin-input-key-${id}`}
+          className="flex-1 h-9 bg-black border border-zinc-800 px-2 font-mono text-xs focus:border-zinc-500 outline-none text-white"
+        />
+        <button
+          onClick={onSave}
+          disabled={!input}
+          data-testid={`admin-save-key-${id}`}
+          className="h-9 px-3 bg-[#00E676] disabled:opacity-30 text-black font-bold text-xs uppercase tracking-wider"
+        >Save</button>
+        {extra}
+      </div>
     </div>
   );
 }

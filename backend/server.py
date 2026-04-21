@@ -8,14 +8,17 @@ load_dotenv(ROOT_DIR / ".env")
 import os
 import asyncio
 import logging
-from fastapi import FastAPI, APIRouter, Depends
+from fastapi import FastAPI, APIRouter, Depends, WebSocket, WebSocketDisconnect, Request, HTTPException
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from auth import router as auth_router, seed_admin, get_current_user
 from markets import router as markets_router
 from admin import router as admin_router
+from orders import router as orders_router, orders_worker_loop
 from odds_service import seed_demo_markets, background_sync_loop
+from scores_service import get_live_scores
+from websocket_manager import manager as ws_manager
 
 # ---------- DB ----------
 mongo_url = os.environ["MONGO_URL"]
@@ -42,6 +45,12 @@ async def my_wallet(user: dict = Depends(get_current_user)):
     }
 
 
+@api_router.get("/scores/live")
+async def scores_live():
+    scores = await get_live_scores(db)
+    return {"scores": scores, "count": len(scores)}
+
+
 @api_router.get("/public/config")
 async def public_config():
     cfg = await db.config.find_one({"_id": "singleton"}, {"_id": 0}) or {}
@@ -49,13 +58,56 @@ async def public_config():
         "stripe_enabled": bool(cfg.get("stripe_enabled", False)),
         "ai_enabled": bool(cfg.get("ai_enabled", True)),
         "has_odds_api_key": bool(cfg.get("odds_api_key") or os.environ.get("ODDS_API_KEY")),
+        "has_wallet_connect": bool(cfg.get("walletconnect_project_id")),
+        "walletconnect_project_id": cfg.get("walletconnect_project_id", ""),
+        "chains": {
+            "polygon_rpc": bool(cfg.get("polygon_rpc_url")),
+            "base_rpc": bool(cfg.get("base_rpc_url")),
+            "solana_rpc": bool(cfg.get("solana_rpc_url")),
+        },
     }
+
+
+# ---------- WebSocket live ticks ----------
+@app.websocket("/api/ws/ticks")
+async def ws_ticks(websocket: WebSocket):
+    await ws_manager.connect(websocket)
+    try:
+        while True:
+            # keep-alive; ignore incoming messages
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        await ws_manager.disconnect(websocket)
+    except Exception:
+        await ws_manager.disconnect(websocket)
+
+
+# ---------- rate limiting (simple per-user in-memory) ----------
+_rate_state: dict = {}
+
+@app.middleware("http")
+async def rate_limit_trades(request: Request, call_next):
+    path = request.url.path
+    if path in ("/api/trade", "/api/trade/quote", "/api/orders/limit", "/api/orders/stop-loss"):
+        import time
+        cookie = request.cookies.get("access_token", "")
+        key = cookie[:32] or (request.client.host if request.client else "anon")
+        now = time.time()
+        win = _rate_state.setdefault(key, [])
+        # drop expired
+        _rate_state[key] = [t for t in win if now - t < 10]
+        if len(_rate_state[key]) >= 30:  # 30 requests per 10s per user
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Slow down."})
+        _rate_state[key].append(now)
+    return await call_next(request)
 
 
 app.include_router(api_router)
 app.include_router(auth_router)
 app.include_router(markets_router)
 app.include_router(admin_router)
+app.include_router(orders_router)
 
 
 # CORS — allow any origin with credentials requires explicit origin list, so we
@@ -111,8 +163,9 @@ async def on_startup():
     await seed_admin(db)
     await seed_demo_markets(db)
 
-    # start background sync loop
+    # start background workers
     asyncio.create_task(background_sync_loop(db, interval_seconds=120))
+    asyncio.create_task(orders_worker_loop(db, interval=3))
     logger.info("BetYes API started")
 
 

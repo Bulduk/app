@@ -91,11 +91,20 @@ def create_refresh_token(user_id: str) -> str:
     return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
 
 
-def _set_cookies(response: Response, access: str, refresh: str):
-    response.set_cookie("access_token", access, httponly=True, secure=False,
-                        samesite="lax", max_age=ACCESS_TTL_MIN * 60, path="/")
-    response.set_cookie("refresh_token", refresh, httponly=True, secure=False,
-                        samesite="lax", max_age=REFRESH_TTL_DAYS * 86400, path="/")
+def _set_cookies(response: Response, access: str, refresh: str, request: Request = None):
+    # Dynamic secure flag: True when traffic is already over HTTPS (via proxy header or scheme).
+    secure = False
+    try:
+        if request is not None:
+            proto = request.headers.get("x-forwarded-proto", "").lower()
+            secure = proto == "https" or request.url.scheme == "https"
+    except Exception:
+        secure = False
+    samesite = "none" if secure else "lax"
+    response.set_cookie("access_token", access, httponly=True, secure=secure,
+                        samesite=samesite, max_age=ACCESS_TTL_MIN * 60, path="/")
+    response.set_cookie("refresh_token", refresh, httponly=True, secure=secure,
+                        samesite=samesite, max_age=REFRESH_TTL_DAYS * 86400, path="/")
 
 
 def _user_public(u: dict) -> dict:
@@ -182,7 +191,7 @@ async def _clear_failures(db, identifier: str):
 
 # ---------- routes ----------
 @router.post("/register", response_model=UserOut)
-async def register(payload: RegisterIn, response: Response):
+async def register(payload: RegisterIn, request: Request, response: Response):
     from server import db
     email = payload.email.lower().strip()
     existing = await db.users.find_one({"email": email})
@@ -205,7 +214,7 @@ async def register(payload: RegisterIn, response: Response):
     await db.users.insert_one(user_doc)
     access = create_access_token(user_id, email, "user")
     refresh = create_refresh_token(user_id)
-    _set_cookies(response, access, refresh)
+    _set_cookies(response, access, refresh, request)
     return _user_public(user_doc)
 
 
@@ -224,7 +233,7 @@ async def login(payload: LoginIn, request: Request, response: Response):
     await _clear_failures(db, identifier)
     access = create_access_token(user["id"], user["email"], user.get("role", "user"))
     refresh = create_refresh_token(user["id"])
-    _set_cookies(response, access, refresh)
+    _set_cookies(response, access, refresh, request)
     return _user_public(user)
 
 
@@ -260,8 +269,11 @@ async def refresh_token(request: Request, response: Response):
         raise HTTPException(status_code=401, detail="User not found")
 
     access = create_access_token(user["id"], user["email"], user.get("role", "user"))
-    response.set_cookie("access_token", access, httponly=True, secure=False,
-                        samesite="lax", max_age=ACCESS_TTL_MIN * 60, path="/")
+    secure = (request.headers.get("x-forwarded-proto", "").lower() == "https"
+              or request.url.scheme == "https")
+    samesite = "none" if secure else "lax"
+    response.set_cookie("access_token", access, httponly=True, secure=secure,
+                        samesite=samesite, max_age=ACCESS_TTL_MIN * 60, path="/")
     return {"ok": True}
 
 

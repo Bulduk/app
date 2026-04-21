@@ -6,6 +6,7 @@ import "@/App.css";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import Header from "@/components/terminal/Header";
 import LiveTicker from "@/components/terminal/LiveTicker";
+import Scoreboard from "@/components/terminal/Scoreboard";
 import MarketsList from "@/components/terminal/MarketsList";
 import MarketView from "@/components/terminal/MarketView";
 import RightPanel from "@/components/terminal/RightPanel";
@@ -13,6 +14,7 @@ import AuthModal from "@/components/auth/AuthModal";
 import WalletSheet from "@/components/wallet/WalletSheet";
 import AdminPanel from "@/pages/AdminPanel";
 import { api } from "@/lib/api";
+import { useTickSocket } from "@/lib/websocket";
 
 function Terminal() {
   const { user } = useAuth();
@@ -38,16 +40,27 @@ function Terminal() {
     return () => { alive = false; clearInterval(int); };
   }, [selected?.id]);
 
+  // WebSocket live tick updates — patch selected market instantly
+  useTickSocket((msg) => {
+    if (msg?.type === "market_update" && selected && msg.market_id === selected.id) {
+      setSelected((prev) => prev ? { ...prev, yes_price: msg.yes_price, no_price: msg.no_price } : prev);
+    }
+    if (msg?.type === "orders_fired") {
+      setRefreshKey((k) => k + 1);
+    }
+  });
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-black text-white overflow-hidden" data-testid="terminal-root">
+    <div className="min-h-screen w-screen flex flex-col bg-black text-white lg:h-screen lg:overflow-hidden" data-testid="terminal-root">
       <Header
         onOpenAuth={openAuth}
         onOpenWallet={() => setWalletOpen(true)}
         onOpenAdmin={() => navigate("/admin")}
       />
       <LiveTicker />
+      <Scoreboard />
 
-      <main className="flex-1 flex min-h-0" data-testid="terminal-main">
+      <main className="flex-1 flex min-h-[70vh] lg:min-h-0" data-testid="terminal-main">
         {/* left */}
         <div className="w-72 sm:w-80 shrink-0 hidden md:block">
           <MarketsList selectedId={selected?.id} onSelect={setSelected} />

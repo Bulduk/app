@@ -16,7 +16,15 @@ class ConfigIn(BaseModel):
     odds_api_key: Optional[str] = None
     stripe_enabled: Optional[bool] = None
     stripe_api_key: Optional[str] = None
+    stripe_publishable_key: Optional[str] = None
+    stripe_webhook_secret: Optional[str] = None
     ai_enabled: Optional[bool] = None
+    walletconnect_project_id: Optional[str] = None
+    polygon_rpc_url: Optional[str] = None
+    base_rpc_url: Optional[str] = None
+    solana_rpc_url: Optional[str] = None
+    live_scores_api_key: Optional[str] = None
+    live_scores_provider: Optional[str] = None  # odds | api-football | livescore
 
 
 class ManualMarketIn(BaseModel):
@@ -37,22 +45,29 @@ class ResolveIn(BaseModel):
 @router.get("/config")
 async def get_admin_config(admin=Depends(require_admin)):
     from server import db
-    cfg = await db.config.find_one({"_id": "singleton"}, {"_id": 0})
-    if not cfg:
-        cfg = {"odds_api_key": "", "stripe_enabled": False, "stripe_api_key": "", "ai_enabled": True}
-    # mask keys
+    cfg = await db.config.find_one({"_id": "singleton"}, {"_id": 0}) or {}
+
     def mask(s):
-        if not s or len(s) < 8:
-            return "" if not s else "••••"
+        if not s:
+            return ""
+        if len(s) < 8:
+            return "••••"
         return s[:4] + "••••" + s[-4:]
-    return {
-        "odds_api_key_masked": mask(cfg.get("odds_api_key", "")),
-        "odds_api_key_set": bool(cfg.get("odds_api_key")),
+
+    fields = [
+        "odds_api_key", "stripe_api_key", "stripe_publishable_key", "stripe_webhook_secret",
+        "walletconnect_project_id", "polygon_rpc_url", "base_rpc_url", "solana_rpc_url",
+        "live_scores_api_key",
+    ]
+    out = {
         "stripe_enabled": cfg.get("stripe_enabled", False),
-        "stripe_api_key_masked": mask(cfg.get("stripe_api_key", "")),
-        "stripe_api_key_set": bool(cfg.get("stripe_api_key")),
         "ai_enabled": cfg.get("ai_enabled", True),
+        "live_scores_provider": cfg.get("live_scores_provider", "odds"),
     }
+    for f in fields:
+        out[f + "_masked"] = mask(cfg.get(f, ""))
+        out[f + "_set"] = bool(cfg.get(f))
+    return out
 
 
 @router.post("/config")
