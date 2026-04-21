@@ -28,8 +28,8 @@ export default function AuthModal({ open, onOpenChange, defaultTab = "login" }) 
         await register(email, password, username || undefined);
         toast.success("Account created. $1,000 demo balance added.");
       }
+      setEmail(""); setPassword(""); setUsername(""); setErr("");
       onOpenChange(false);
-      setEmail(""); setPassword(""); setUsername("");
     } catch (e2) {
       setErr(formatApiError(e2?.response?.data?.detail) || e2.message);
     } finally {

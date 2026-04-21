@@ -15,6 +15,19 @@ ACCESS_TTL_MIN = 60 * 24  # 24h for smoother DX
 REFRESH_TTL_DAYS = 30
 LOCKOUT_THRESHOLD = 5
 LOCKOUT_MINUTES = 15
+
+
+def _client_identifier(request, email: str) -> str:
+    # Prefer X-Forwarded-For (first IP) when behind proxy/ingress.
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        ip = xff.split(",")[0].strip()
+    elif request.client:
+        ip = request.client.host
+    else:
+        ip = "unknown"
+    # Primary bucket is email (account-level lockout); IP included for granularity.
+    return f"{email}|{ip}"
 STARTING_BALANCE = 1000.0  # demo/welcome balance in USD
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -130,20 +143,37 @@ async def require_admin(user: dict = Depends(get_current_user)) -> dict:
 async def _check_lockout(db, identifier: str):
     now = datetime.now(timezone.utc)
     record = await db.login_attempts.find_one({"identifier": identifier}, {"_id": 0})
-    if record and record.get("count", 0) >= LOCKOUT_THRESHOLD:
-        locked_until = record.get("locked_until")
-        if locked_until and datetime.fromisoformat(locked_until) > now:
-            raise HTTPException(status_code=429, detail="Too many failed attempts. Try again later.")
+    if not record:
+        return
+    if record.get("count", 0) < LOCKOUT_THRESHOLD:
+        return
+    locked_until = record.get("locked_until")
+    if not locked_until:
+        return
+    try:
+        lu = datetime.fromisoformat(locked_until)
+        if lu.tzinfo is None:
+            lu = lu.replace(tzinfo=timezone.utc)
+    except Exception:
+        return
+    if lu > now:
+        raise HTTPException(status_code=429, detail="Too many failed attempts. Try again in a few minutes.")
 
 
 async def _record_failure(db, identifier: str):
     now = datetime.now(timezone.utc)
-    rec = await db.login_attempts.find_one({"identifier": identifier}, {"_id": 0})
-    count = (rec.get("count", 0) if rec else 0) + 1
-    update = {"count": count, "last_at": now.isoformat()}
+    await db.login_attempts.update_one(
+        {"identifier": identifier},
+        {"$inc": {"count": 1}, "$set": {"last_at": now.isoformat()}},
+        upsert=True,
+    )
+    rec = await db.login_attempts.find_one({"identifier": identifier}, {"_id": 0}) or {}
+    count = rec.get("count", 0)
     if count >= LOCKOUT_THRESHOLD:
-        update["locked_until"] = (now + timedelta(minutes=LOCKOUT_MINUTES)).isoformat()
-    await db.login_attempts.update_one({"identifier": identifier}, {"$set": update}, upsert=True)
+        await db.login_attempts.update_one(
+            {"identifier": identifier},
+            {"$set": {"locked_until": (now + timedelta(minutes=LOCKOUT_MINUTES)).isoformat()}},
+        )
 
 
 async def _clear_failures(db, identifier: str):
@@ -183,8 +213,7 @@ async def register(payload: RegisterIn, response: Response):
 async def login(payload: LoginIn, request: Request, response: Response):
     from server import db
     email = payload.email.lower().strip()
-    ip = request.client.host if request.client else "unknown"
-    identifier = f"{ip}:{email}"
+    identifier = _client_identifier(request, email)
     await _check_lockout(db, identifier)
 
     user = await db.users.find_one({"email": email}, {"_id": 0})

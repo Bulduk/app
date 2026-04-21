@@ -182,15 +182,29 @@ async def execute_trade(payload: TradeIn, user: dict = Depends(get_current_user)
     q_yes = market["q_yes"]
     q_no = market["q_no"]
 
+    # safety cap: prevent absurd amounts that overflow the LMSR math
+    MAX_CASH = 1_000_000.0
+    MAX_SHARES = 100_000.0
     if payload.mode == "cash":
-        budget = payload.amount
-        shares = shares_for_cost(q_yes, q_no, payload.side, budget, b)
+        budget = min(payload.amount, MAX_CASH)
+        if budget > user["balance"] + 0.01:
+            raise HTTPException(status_code=400, detail=f"Insufficient balance. Have ${user['balance']:.2f}")
+        try:
+            shares = shares_for_cost(q_yes, q_no, payload.side, budget, b)
+        except (OverflowError, ValueError):
+            raise HTTPException(status_code=400, detail="Amount too large")
         if shares <= 0.001:
             raise HTTPException(status_code=400, detail="Budget too small for any shares")
-        cost = trade_cost(q_yes, q_no, payload.side, shares, b)
+        try:
+            cost = trade_cost(q_yes, q_no, payload.side, shares, b)
+        except (OverflowError, ValueError):
+            raise HTTPException(status_code=400, detail="Amount too large")
     else:
-        shares = payload.amount
-        cost = trade_cost(q_yes, q_no, payload.side, shares, b)
+        shares = min(payload.amount, MAX_SHARES)
+        try:
+            cost = trade_cost(q_yes, q_no, payload.side, shares, b)
+        except (OverflowError, ValueError):
+            raise HTTPException(status_code=400, detail="Amount too large")
 
     if user["balance"] < cost:
         raise HTTPException(status_code=400, detail=f"Insufficient balance. Need ${cost:.2f}, have ${user['balance']:.2f}")
@@ -252,6 +266,7 @@ async def execute_trade(payload: TradeIn, user: dict = Depends(get_current_user)
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     await db.trades.insert_one(trade_doc)
+    trade_doc.pop("_id", None)
     await db.price_history.insert_one({
         "market_id": payload.market_id,
         "yes_price": snap["yes_price"],
@@ -260,7 +275,7 @@ async def execute_trade(payload: TradeIn, user: dict = Depends(get_current_user)
     })
 
     return {
-        "trade": trade_doc,
+        "trade": {k: v for k, v in trade_doc.items() if k != "user_id"},
         "market": {"yes_price": snap["yes_price"], "no_price": snap["no_price"]},
         "new_balance": round(user["balance"] - cost, 2),
     }
@@ -275,12 +290,18 @@ async def trade_quote(payload: TradeIn, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Market not found")
     b = market.get("liquidity", DEFAULT_LIQUIDITY)
     q_yes, q_no = market["q_yes"], market["q_no"]
-    if payload.mode == "cash":
-        shares = shares_for_cost(q_yes, q_no, payload.side, payload.amount, b)
-        cost = trade_cost(q_yes, q_no, payload.side, shares, b)
-    else:
-        shares = payload.amount
-        cost = trade_cost(q_yes, q_no, payload.side, shares, b)
+    MAX_CASH = 1_000_000.0
+    MAX_SHARES = 100_000.0
+    try:
+        if payload.mode == "cash":
+            budget = min(payload.amount, MAX_CASH)
+            shares = shares_for_cost(q_yes, q_no, payload.side, budget, b)
+            cost = trade_cost(q_yes, q_no, payload.side, shares, b)
+        else:
+            shares = min(payload.amount, MAX_SHARES)
+            cost = trade_cost(q_yes, q_no, payload.side, shares, b)
+    except (OverflowError, ValueError):
+        raise HTTPException(status_code=400, detail="Amount too large")
     payout = shares  # each share pays $1 if correct outcome
     return {
         "shares": round(shares, 4),

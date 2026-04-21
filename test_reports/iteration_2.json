@@ -1,0 +1,45 @@
+{
+  "summary": "Re-test after iteration_1 fixes. Backend: 24/24 pytest tests PASS (100%). All 3 previous critical bugs are fixed: (1) POST /api/trade now returns 200 with clean trade record (ObjectId stripped), (2) POST /api/trade with amount >> balance now returns 400 Insufficient balance (no overflow 500), (3) brute-force lockout triggers 429 on 6th failed login. End-to-end admin resolve flow works: user trade -> admin resolve YES -> winner payout credited. Frontend: register -> modal closes -> header shows username+balance, Buy YES $10 succeeds, balance updates 1000 -> 990, Positions tab shows open YES position, Claude 4.5 AI analysis renders.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "CORS allow_origin_regex='.*'", "issue": "Still overly permissive with allow_credentials=True; tighten before prod launch."},
+      {"endpoint": "/api/trade and /api/trade/quote", "issue": "No per-user rate limiting; a single authenticated user could flood trade endpoints."},
+      {"endpoint": "odds_service background_sync_loop", "issue": "Task started in startup event but never cancelled on shutdown; minor resource leak on reload."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Chart container (initial mount)", "issues": ["Recharts logs width(-1)/height(-1) warnings on first render before container measures; cosmetic console noise, chart still renders correctly once sized."]},
+      {"screen": "Auth modal DialogContent", "issues": ["A11y warning: Missing Description/aria-describedby on DialogContent. Add <DialogDescription> for screen-reader compliance."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Optional, non-blocking) Tighten CORS origins for production.",
+    "(Optional) Add rate limiting on /api/trade and /api/trade/quote.",
+    "(Optional) Cancel odds background sync task in shutdown hook.",
+    "(Optional) Add <DialogDescription> to AuthModal DialogContent to silence a11y warning.",
+    "(Optional) Fix Recharts initial width/height=-1 warning by giving the chart wrapper an explicit min-width/min-height."
+  ],
+  "critical_code_review_comments": [
+    "markets.py execute_trade correctly strips _id from trade_doc before returning; apply the same _id-pop pattern to any future insert_one + return-dict endpoint.",
+    "auth.py brute-force lockout now uses atomic $inc with X-Forwarded-For-based identifier and email-leading key; verified working (6th attempt -> 429).",
+    "Pricing guards (MAX_CASH/MAX_SHARES + overflow handling) prevent 500s on malicious huge amounts.",
+    "secure=False on auth cookies is acceptable in preview (HTTP-proxied) but must become True in production HTTPS deploy.",
+    "Wallet endpoints correctly omit private_key / encrypted fields from responses (verified in test_wallet_endpoint)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (24/24)", "frontend": "100% (register, trade, positions, AI analysis all working; only cosmetic console warnings)"},
+  "test_credentials": "Admin: admin@betyes.com / Admin123! (verified). Fresh test users created via POST /api/auth/register with @example.com emails (EmailStr rejects .test TLD).",
+  "seed_data_creation": "Each pytest run creates ~8 TEST_user_<hex>@example.com users, one TEST_ manual market per admin-create-and-resolve test (resolved YES). Frontend run added one TEST_ui_<hex>@example.com user with an open YES position on Premier League market. Not automatically cleaned up; consider TEST_-prefix purge job.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All blocker bugs from iteration_1 are fixed. backend_test.py is 24/24 green. Suite covers: auth (register/login/me/logout/duplicate/brute-force-lockout), public config, markets (list/categories/detail/chart/trades/orderbook/404), trade (quote cash+shares, execute, balance+price persistence, insufficient balance -> 400, unauth -> 401, close position), wallets (no key leak), admin guards (403 for user, config GET/POST, stats), admin manual market create+resolve with winner payout, AI insight (auth + unauth 401). Frontend end-to-end verified visually. Only cosmetic items remain.",
+  "rca_of_the_issue": "No outstanding bugs. Prior RCAs addressed: (1) ObjectId leak fixed by popping _id from trade_doc before returning. (2) Brute-force lockout fixed by using atomic $inc updates and X-Forwarded-For-aware client identifier with email component, so shared-ingress-IP users can still accumulate per-email failures. (3) Overflow fixed by capping MAX_CASH/MAX_SHARES inputs and catching numeric errors, returning 400 instead of 500."
+}
