@@ -16,8 +16,10 @@ from auth import router as auth_router, seed_admin, get_current_user
 from markets import router as markets_router
 from admin import router as admin_router
 from orders import router as orders_router, orders_worker_loop
+from payments import router as payments_router
 from odds_service import seed_demo_markets, background_sync_loop
 from scores_service import get_live_scores
+from deposit_listener import refresh_user_deposits
 from websocket_manager import manager as ws_manager
 
 # ---------- DB ----------
@@ -42,7 +44,27 @@ async def my_wallet(user: dict = Depends(get_current_user)):
     return {
         "balance": float(user.get("balance", 0.0)),
         "wallets": public_wallet_view(user.get("wallets", {})),
+        "last_deposit_check_at": user.get("last_deposit_check_at"),
     }
+
+
+@api_router.post("/wallet/refresh")
+async def refresh_wallet(user: dict = Depends(get_current_user)):
+    """Pull latest on-chain balances and credit any new deposits."""
+    result = await refresh_user_deposits(db, user)
+    fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0}) or user
+    return {
+        "credited_usd": result["total_credited_usd"],
+        "balance": float(fresh.get("balance", 0.0)),
+        "details": result["details"],
+    }
+
+
+@api_router.get("/wallet/deposits")
+async def my_deposit_history(user: dict = Depends(get_current_user)):
+    cursor = db.deposit_history.find({"user_id": user["id"]}, {"_id": 0}).sort("credited_at", -1).limit(30)
+    items = [d async for d in cursor]
+    return {"deposits": items}
 
 
 @api_router.get("/scores/live")
@@ -108,6 +130,7 @@ app.include_router(auth_router)
 app.include_router(markets_router)
 app.include_router(admin_router)
 app.include_router(orders_router)
+app.include_router(payments_router)
 
 
 # CORS — allow any origin with credentials requires explicit origin list, so we
@@ -163,12 +186,15 @@ async def on_startup():
     await seed_admin(db)
     await seed_demo_markets(db)
 
-    # start background workers
-    asyncio.create_task(background_sync_loop(db, interval_seconds=120))
-    asyncio.create_task(orders_worker_loop(db, interval=3))
+    # start background workers (track for clean shutdown)
+    app.state.bg_tasks = []
+    app.state.bg_tasks.append(asyncio.create_task(background_sync_loop(db, interval_seconds=120)))
+    app.state.bg_tasks.append(asyncio.create_task(orders_worker_loop(db, interval=3)))
     logger.info("BetYes API started")
 
 
 @app.on_event("shutdown")
 async def on_shutdown():
+    for t in getattr(app.state, "bg_tasks", []):
+        t.cancel()
     client.close()

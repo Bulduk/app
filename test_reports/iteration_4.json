@@ -1,0 +1,55 @@
+{
+  "summary": "Iteration 4 verification of BetYes — Stripe Checkout + on-chain wallet refresh + prod-hardening shutdown. Wrote 12 new backend tests (test_iteration4.py). Full suite = 49 tests; 48 PASS, 1 FAIL (real bug). Frontend verified via Playwright: WalletSheet Crypto/Card tabs, refresh button, disabled-state copy on Card, 4 package cards render when admin enables stripe, Stripe return-URL polling opens wallet + cleans URL without infinite loop.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/payments/v1/checkout/status/{session_id}",
+        "issue": "Returns HTTP 500 (unhandled CheckoutError) when Stripe upstream replies 'No such checkout.session'. The emergentintegrations library raises CheckoutError; payments.py line 100 does not catch it, so FastAPI returns 500. Observed consistently against sk_test_emergent: session creation succeeds but subsequent retrieval of the same session_id fails with 'No such checkout.session'. This breaks the return-URL polling contract (spec: should return open/unpaid, credited=false).",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": [
+      {"endpoint": "payments.py::_get_stripe", "issue": "Reconstructs a StripeCheckout client per-request; fine but inefficient — consider a single client with dynamic API key switching."},
+      {"endpoint": "payments.py::stripe_webhook", "issue": "Catches all exceptions and returns 400 uniformly — good; but does not log event_id on successful credit for audit."},
+      {"endpoint": "deposit_listener.refresh_user_deposits", "issue": "Key is `total_credited_usd` internally but server.py renames it to `credited_usd`. Consistent contract-side, but fragile if deposit_listener is consumed elsewhere."},
+      {"endpoint": "payments.create_checkout_session", "issue": "No uniqueness constraint on session_id in payment_transactions; duplicate inserts are unlikely but possible under retries. Consider unique index."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Wallet > Crypto tab", "issues": ["QR codes render but no tooltip/hover for `NO RPC` chip — user may not understand why refresh shows no credit."]},
+      {"screen": "Console", "issues": ["Carryover a11y warning: Missing `Description`/`aria-describedby` on DialogContent; WebSocket initial 'closed before connection established' warning (cosmetic, carryover)."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_iteration3.py",
+    "/app/backend/tests/test_iteration4.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/pytest/pytest_iteration4.xml"
+  ],
+  "action_items": [
+    "HIGH: payments.py::get_checkout_status — wrap `await stripe.get_checkout_status(session_id)` in try/except CheckoutError and either (a) return last-known DB status with payment_status='unpaid', credited=False (safe fallback while user is still on the return-url polling loop), or (b) raise HTTPException(502, detail='Stripe status retrieval failed'). Currently returns 500 which will terminate the frontend poll loop via its silent catch — wallet sheet will show stale balance.",
+    "Add a unique index on payment_transactions.session_id to prevent duplicate rows under retry.",
+    "(Optional) Add structured audit log on webhook-credited deposits (event_id, user_id, amount)."
+  ],
+  "critical_code_review_comments": [
+    "payments.py line 100 raises uncaught CheckoutError → 500. MUST wrap; this is the only blocker in iteration 4.",
+    "payments.py cleanly separates session creation (persists tx with credited=False) from status polling (idempotent credit). The `credited` flag correctly prevents double-add across multiple GETs and across webhook + status-poll races. Good design.",
+    "deposit_listener.py uses `last_known_chain_balance` per chain and only credits delta_native * NATIVE_RATES[chain], correctly preventing double-credit. Hard-coded USD rates (MATIC 0.70, ETH 3500, SOL 200) are a stopgap — should read from admin config or an oracle.",
+    "server.py shutdown hook now cancels bg_tasks — verified no CancelledError / warnings after restart.",
+    "payments.py line 132: re-creates StripeCheckout inside webhook handler without checking stripe_enabled flag. If admin disables stripe AFTER a payment, webhooks still credit. Minor."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration4.py"
+  ],
+  "success_rate": {"backend": "98% (48/49)", "frontend": "100% (WalletSheet tabs, refresh button, disabled-state copy, 4 package cards when enabled, return-URL polling + URL cleanup all verified)"},
+  "test_credentials": "Admin: admin@betyes.com / Admin123! (verified). Test users created as TEST_it4_<hex>@example.com and TEST_ui4_<hex>@example.com.",
+  "seed_data_creation": "~1-2 TEST_it4 users with open payment_transactions rows (payment_status='initiated', credited=false). One TEST_ui4 user. No cleanup performed. Stripe flag was left as False at end of test run.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 4 suite: 49 tests across backend_test.py (24), test_iteration3.py (13), test_iteration4.py (12). Rerun: `pytest /app/backend/tests/ -v --junitxml=/app/test_reports/pytest/pytest_results.xml`. ONLY failing test is `test_status_does_not_credit_when_unpaid` — waiting on main agent to wrap CheckoutError in payments.py::get_checkout_status. After fix, rerun to confirm 49/49. Stripe flag is reset to false at module teardown. NEW endpoints covered: /api/payments/packages, /api/payments/v1/checkout/session, /api/payments/v1/checkout/status/{id}, /api/payments/transactions, /api/payments/webhook/stripe, /api/wallet/refresh, /api/wallet/deposits. Frontend testids verified: wallet-tab-crypto, wallet-tab-card, wallet-refresh-button, wallet-pkg-{starter,trader,pro,whale}. Background workers (orders_worker_loop, background_sync_loop) confirmed tracked in app.state.bg_tasks and cancelled on shutdown with no CancelledError in logs.",
+  "rca_of_the_issue": "BUG: /api/payments/v1/checkout/status/{session_id} returns 500. REPRO: (1) admin POST /api/admin/config {stripe_enabled:true}; (2) authed user POST /api/payments/v1/checkout/session {package_id:'trader', origin_url:<any>} → 200, get session_id; (3) authed user GET /api/payments/v1/checkout/status/{session_id} → 500. BACKEND LOG: `emergentintegrations.payments.stripe.checkout.CheckoutError: Failed to retrieve session status: Request req_xxx: No such checkout.session: cs_test_xxx`. ROOT CAUSE: `payments.py:100` calls `await stripe.get_checkout_status(session_id)` without try/except; when emergentintegrations raises CheckoutError, FastAPI converts to 500. MITIGATION: `try: status = await stripe.get_checkout_status(session_id); except CheckoutError as e: logger.warning(...); return {session_id, status:'open', payment_status:'unpaid', amount:tx['amount'], currency:tx.get('currency','usd'), credited:tx.get('credited',False)}`. Note the `sk_test_emergent` shared key appears stateless/routing-inconsistent between session-create and session-retrieve, which is exactly why the handler must degrade gracefully instead of 500."
+}

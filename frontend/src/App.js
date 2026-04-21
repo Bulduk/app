@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route, useNavigate } from "react-router-dom";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import "@/App.css";
 
 import { AuthProvider, useAuth } from "@/context/AuthContext";
@@ -17,7 +17,7 @@ import { api } from "@/lib/api";
 import { useTickSocket } from "@/lib/websocket";
 
 function Terminal() {
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
   const navigate = useNavigate();
   const [authOpen, setAuthOpen] = useState(false);
   const [authTab, setAuthTab] = useState("login");
@@ -26,6 +26,35 @@ function Terminal() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   const openAuth = (tab = "login") => { setAuthTab(tab); setAuthOpen(true); };
+
+  // Stripe return: poll /payments/v1/checkout/status/{session_id} until paid or timeout
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sid = params.get("stripe_session_id");
+    if (sid && user && user !== false) {
+      setWalletOpen(true);
+      let attempts = 0;
+      const tick = async () => {
+        try {
+          const { data } = await api.get(`/payments/v1/checkout/status/${sid}`);
+          if (data.payment_status === "paid") {
+            toast.success(`Payment confirmed: +$${data.amount.toFixed(2)} credited.`);
+            await refresh();
+            window.history.replaceState({}, "", window.location.pathname);
+            return;
+          }
+        } catch {}
+        attempts += 1;
+        if (attempts < 8) setTimeout(tick, 2000);
+        else window.history.replaceState({}, "", window.location.pathname);
+      };
+      tick();
+    }
+    if (params.get("stripe_cancelled")) {
+      toast.message("Payment cancelled.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, [user]); // eslint-disable-line
 
   // keep selected market live-refreshed
   useEffect(() => {
