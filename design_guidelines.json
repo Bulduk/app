@@ -1,0 +1,147 @@
+{
+  "design_system": {
+    "theme": "dark",
+    "archetype": "Archetype 4 (Swiss & High-Contrast) - Tactical Terminal Variant",
+    "core_principles": [
+      "Extreme Data Density: Bloomberg Terminal inspiration, minimize whitespace, pack charts, metrics, and tables tightly.",
+      "Grid Skeleton: Expose the UI skeleton with 1px solid borders separating panels.",
+      "Monospace Dominance: All live data, odds, percentages, and prices MUST use monospace font for tabular alignment.",
+      "High-Contrast Layers: Use true blacks (#000000) for panels and deep charcoals (#0A0A0A) for backgrounds.",
+      "Kinetic Triggers: Use Volt Green for YES/Buy and Signal Red for NO/Sell. Never wash these out."
+    ],
+    "colors": {
+      "background": "#000000",
+      "panel": "#0A0A0A",
+      "panel_hover": "#111111",
+      "border": "#27272A",
+      "border_focus": "#3F3F46",
+      "text": {
+        "primary": "#FFFFFF",
+        "secondary": "#A1A1AA",
+        "muted": "#71717A"
+      },
+      "trading": {
+        "yes_default": "#00E676",
+        "yes_hover": "#00C853",
+        "yes_bg_subtle": "rgba(0, 230, 118, 0.1)",
+        "no_default": "#FF3B30",
+        "no_hover": "#D32F2F",
+        "no_bg_subtle": "rgba(255, 59, 48, 0.1)"
+      },
+      "brand": {
+        "primary": "#3B82F6",
+        "accent": "#F59E0B"
+      }
+    },
+    "typography": {
+      "headings": {
+        "family": "Chivo, sans-serif",
+        "weights": ["700", "900"],
+        "tracking": "tracking-tight"
+      },
+      "body": {
+        "family": "IBM Plex Sans, sans-serif",
+        "weights": ["400", "500"]
+      },
+      "data": {
+        "family": "JetBrains Mono, monospace",
+        "weights": ["400", "700"],
+        "usage": "Use for all prices, odds, percentages, and timestamps."
+      },
+      "scale": {
+        "h1": "text-2xl sm:text-3xl font-black uppercase tracking-tighter",
+        "h2": "text-xl sm:text-2xl font-bold",
+        "panel_title": "text-xs font-bold uppercase tracking-[0.2em] text-zinc-400",
+        "data_large": "text-2xl font-mono font-bold",
+        "data_standard": "text-sm font-mono",
+        "data_micro": "text-xs font-mono"
+      }
+    },
+    "layout_and_spacing": {
+      "strategy": "The 'Control Room' Grid",
+      "container": "h-screen w-full overflow-hidden flex flex-col bg-black text-white",
+      "panels": "Border-collapse style layout. Every panel has a 1px border. No border-radius (rounded-none).",
+      "density": "Tight padding (p-2, p-3). Maximum screen utilization.",
+      "structure": [
+        "Top: Live Ticker & Header (h-12 or h-14, sticky)",
+        "Left: Markets List & Filters (w-64 or w-80, scrollable)",
+        "Center: Active Market Chart & Order Ticket (flex-1)",
+        "Right: AI Insights, Positions, Order Book (w-80 or w-96)"
+      ],
+      "mobile_fallback": "Stack panels vertically as tabs. Use fixed bottom navigation for Trade/Markets/Wallet."
+    },
+    "components": {
+      "buttons": {
+        "default": "rounded-none border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-white transition-colors",
+        "buy_yes": "rounded-none bg-[#00E676] hover:bg-[#00C853] text-black font-bold uppercase",
+        "buy_no": "rounded-none bg-[#FF3B30] hover:bg-[#D32F2F] text-white font-bold uppercase"
+      },
+      "cards": {
+        "style": "bg-[#0A0A0A] border border-zinc-800 rounded-none shadow-none"
+      },
+      "inputs": {
+        "style": "bg-black border border-zinc-800 rounded-none focus:border-zinc-500 focus:ring-1 focus:ring-zinc-500 text-white font-mono"
+      },
+      "tables": {
+        "style": "w-full text-sm border-collapse",
+        "rows": "border-b border-zinc-800/50 hover:bg-zinc-900/50 transition-colors",
+        "cells": "py-1.5 px-2 font-mono"
+      },
+      "tabs": {
+        "style": "flex space-x-1 bg-zinc-900 p-1",
+        "trigger": "px-3 py-1 text-xs font-bold uppercase text-zinc-400 hover:text-white data-[state=active]:bg-zinc-800 data-[state=active]:text-white transition-all"
+      }
+    },
+    "motion_and_interaction": {
+      "philosophy": "Instant and responsive. No long fades. Action-oriented.",
+      "price_ticks": {
+        "up": "animate-pulse-green (bg-green-500/20 for 300ms)",
+        "down": "animate-pulse-red (bg-red-500/20 for 300ms)"
+      },
+      "hover": "Subtle background lightening (bg-zinc-900). Explicit text color changes.",
+      "focus": "1px solid #FAFAFA. High contrast."
+    },
+    "media_and_assets": {
+      "images": {
+        "terminal_grid_bg": {
+          "url": "https://static.prod-images.emergentagent.com/jobs/ea9de748-517a-465e-83f2-00f2b12c88e4/images/644222e54e162e6efae3e6734f9335e7d60dcfc4a1b42a23919e8812a8fa6495.png",
+          "description": "Subtle terminal grid background texture for empty states or app wrapper background.",
+          "category": "background"
+        },
+        "stadium_lights_abstract": {
+          "url": "https://static.prod-images.emergentagent.com/jobs/ea9de748-517a-465e-83f2-00f2b12c88e4/images/e57c3add881e4331d58acd298823470fae885de44a6fd5051b80f79dec0ad4d1.png",
+          "description": "Moody stadium lights abstract background, perfect for hero section of AI insights or market empty state.",
+          "category": "hero"
+        },
+        "polygon_3d_icon": {
+          "url": "https://static.prod-images.emergentagent.com/jobs/ea9de748-517a-465e-83f2-00f2b12c88e4/images/4ac30b029e6ebd7b757395dd2d641d08da3b454b97e5d5dde4227fffc828a47b.png",
+          "description": "3D Polygon MATIC logo for wallet and deposit screens.",
+          "category": "icon"
+        },
+        "sports_neon_lines": {
+          "url": "https://images.unsplash.com/photo-1741462977683-8b8feabddcbd?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2ODh8MHwxfHNlYXJjaHwyfHxzcG9ydHMlMjB0cmFkaW5nJTIwbmVvbiUyMGFic3RyYWN0fGVufDB8fHx8MTc3Njc3MDQ2MHww&ixlib=rb-4.1.0&q=85",
+          "description": "Abstract neon lines to be used as subtle accents in market cards.",
+          "category": "texture"
+        }
+      },
+      "icons": {
+        "library": "@phosphor-icons/react",
+        "installation": "yarn add @phosphor-icons/react",
+        "usage": "Use Phosphor icons with 'weight=\"bold\"' or 'weight=\"duotone\"' for dense dashboard UI."
+      }
+    },
+    "testing_and_accessibility": {
+      "attributes": "All interactive and key informational elements MUST include a 'data-testid' attribute (e.g., data-testid='buy-yes-button').",
+      "contrast": "Ensure all text meets APCA standards. Do not use dark gray text on black background without verifying legibility."
+    },
+    "instructions_to_main_agent": [
+      "This is a single-page trading terminal. DO NOT implement traditional page-by-page routing for the main trading interface.",
+      "The entire UI should fit within 100vh on desktop (overflow hidden on main container, scrollable internal panels).",
+      "Use 'JetBrains Mono' or equivalent monospace font for ALL numbers, prices, volumes, and percentages.",
+      "Build Shadcn components but strip away the soft shadows and rounded corners. Force 'rounded-none' and 1px sharp borders.",
+      "Implement a top scrolling marquee for live sports scores.",
+      "Ensure the layout falls back to a tabbed interface on mobile screens.",
+      "Use the provided media URLs for backgrounds and icons. Do NOT use any placeholders."
+    ]
+  }
+}
